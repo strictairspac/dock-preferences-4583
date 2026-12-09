@@ -1,4 +1,5 @@
 from copy import deepcopy
+from fractions import Fraction
 from unittest import TestCase
 
 from app.domain.contracts import BASE, DEMOS, POLICY, RECORDS
@@ -39,7 +40,36 @@ class NightDockTests(TestCase):
         self.assertGreater(preference(self.rows, "swift", "north", 1300, POLICY)[0],
                            preference(self.rows, "swift", "south", 1300, POLICY)[0])
 
-    def test_gap_solver_coalesces_cross_midnight_occupancy_and_allows_touching(self):
+    def test_new_carrier_reports_zone_specific_published_evidence(self):
+        result = self.query("new-team")
+        zones = {item["zone"]: item["on_time_basis_points"] for item in result["items"]}
+        self.assertNotEqual(zones["north"], zones["south"])
+        north = preference(self.rows, None, "north", BASE["minute"], POLICY)
+        south = preference(self.rows, None, "south", BASE["minute"], POLICY)
+        self.assertEqual(zones["north"], round(north[0] * 10000))
+        self.assertEqual(zones["south"], round(south[0] * 10000))
+        # The pooled rate is a plain proportion of the published receipts, so it lands within two
+        # percentage points of the zone's realized performance.
+        for zone, (rate, _) in (("north", north), ("south", south)):
+            completed = [row for row in self.rows
+                         if row.get("kind") == "reservation" and row.get("status") == "completed"
+                         and row.get("zone") == zone and row["finished_at"] <= BASE["minute"]]
+            realized = sum(int(row["on_time"]) for row in completed) / len(completed)
+            self.assertLess(abs(float(rate) - realized), 0.02)
+        # Carrier ranking shifts with the evidence: a short, low-volume request favors the
+        # historically on-time north slot that the old constant scored as a tie.
+        self.assertEqual(self.query("new-team", close=1470, pallets=6)["items"][0]["zone"], "north")
+
+    def test_new_carrier_ignores_receipts_after_query_minute(self):
+        self.rows = [
+            {"id": "past-1", "kind": "reservation", "lane": "reed", "zone": "south", "carrier": "swift",
+             "slot": "past-1", "start": 900, "end": 940, "finished_at": 930, "status": "completed", "on_time": True},
+            {"id": "future-1", "kind": "reservation", "lane": "reed", "zone": "south", "carrier": "swift",
+             "slot": "future-1", "start": 1200, "end": 1240, "finished_at": 1230, "status": "completed", "on_time": False},
+        ]
+        self.assertEqual(preference(self.rows, None, "south", 1000, POLICY), (Fraction(1), 1))
+
+
         self.assertEqual(first_gap(1410, 1510, 20, [Span(1420, 1460), Span(1450, 1485)]), Span(1485, 1505))
         self.assertEqual(first_gap(1400, 1450, 20, [Span(1420, 1460)]), Span(1400, 1420))
         self.assertFalse(Span(1410, 1440).intersects(Span(1440, 1460)))

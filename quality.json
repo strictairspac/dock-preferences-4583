@@ -77,7 +77,9 @@
         "tests/test_releases.py::ReleaseTests.test_publish_compare_and_swap_and_noop_generation",
         "tests/test_releases.py::ReleaseTests.test_rollback_preserves_current_withdrawals_and_record_values",
         "tests/test_releases.py::ReleaseTests.test_publication_checksum_detects_storage_divergence",
-        "tests/test_releases.py::ReleaseTests.test_republication_indexes_the_mutated_document_only_for_new_release"
+        "tests/test_releases.py::ReleaseTests.test_republication_indexes_the_mutated_document_only_for_new_release",
+        "tests/test_releases.py::ReleaseTests.test_new_carrier_reads_only_currently_published_receipts",
+        "tests/test_releases.py::ReleaseTests.test_unfinished_concurrent_write_is_not_evidence"
       ]
     },
     {
@@ -116,7 +118,9 @@
         "tests/test_domain.py::NightDockTests.test_receipt_recomputes_preference_and_altered_retry_is_rejected",
         "tests/test_domain.py::NightDockTests.test_dirty_occupied_interval_conservatively_excludes_one_lane",
         "tests/test_domain.py::NightDockTests.test_replaying_arrival_keeps_single_slot_and_input_fingerprint",
-        "tests/test_domain.py::NightDockTests.test_completed_unload_occupies_lane_through_actual_finish"
+        "tests/test_domain.py::NightDockTests.test_completed_unload_occupies_lane_through_actual_finish",
+        "tests/test_domain.py::NightDockTests.test_new_carrier_reports_zone_specific_published_evidence",
+        "tests/test_domain.py::NightDockTests.test_new_carrier_ignores_receipts_after_query_minute"
       ]
     }
   ],
@@ -156,6 +160,14 @@
     {
       "risk": "游标翻页期间的新变化打乱当前批次复核",
       "test": "tests/test_deltas.py::DeltaTests.test_page_bounds_do_not_move_with_new_writes"
+    },
+    {
+      "risk": "新承运队在两区拿到同一准点概率，月台排序失真",
+      "test": "tests/test_domain.py::NightDockTests::test_new_carrier_reports_zone_specific_published_evidence"
+    },
+    {
+      "risk": "回滚或未完成的并发写入被当作准点证据",
+      "test": "tests/test_releases.py::ReleaseTests::test_unfinished_concurrent_write_is_not_evidence"
     }
   ]
 }

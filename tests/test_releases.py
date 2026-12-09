@@ -1,5 +1,8 @@
+from threading import Event, Thread
+
+from app.access import Actor
 from app import releases
-from app.domain.contracts import RECORDS
+from app.domain.contracts import POLICY, RECORDS
 from app.errors import Conflict
 from app.inventory import ingest
 from app.policies import stage
@@ -62,3 +65,54 @@ class ReleaseTests(CatalogCase):
             self.assertEqual(lookup(db, first, "shared"), ids)
             self.assertEqual(lookup(db, second, "shared"), ["two"])
             self.assertEqual(lookup(db, second, "unique"), ["one"])
+
+    def zone_rates(self):
+        viewer = Actor("new-team", "viewer")
+        query = {**nonempty_example()[0]}
+        result = self.catalog.search(viewer, query)
+        return {item["zone"]: item["on_time_basis_points"] for item in result["items"]}
+
+    def receipt(self, key, zone, on_time):
+        lane = "orchid" if zone == "north" else "reed"
+        return {"id": key, "sequence": 1, "record": {
+            "id": key, "kind": "reservation", "lane": lane, "zone": zone, "carrier": "swift",
+            "slot": key, "start": 1000, "end": 1040, "finished_at": 1020,
+            "status": "completed", "on_time": on_time}}
+
+    def test_new_carrier_reads_only_currently_published_receipts(self):
+        generation = self.seed()
+        baseline = self.zone_rates()
+        self.assertNotEqual(baseline["north"], baseline["south"])
+        # An unpublished draft is not evidence yet.
+        self.edit("ingest", {"events": [self.receipt("draft-north", "north", False),
+                                        self.receipt("draft-south", "south", True)]}, "draft-receipts")
+        self.assertEqual(self.zone_rates(), baseline)
+        # Publishing the draft makes it count.
+        published = self.edit("publish", {"expected_generation": generation, "revision": 1}, "publish-receipts")
+        self.assertNotEqual(self.zone_rates(), baseline)
+        # Rolling back discards the reintroduced evidence instead of reusing the old numbers.
+        self.edit("rollback", {"expected_generation": published["generation"],
+                              "target_generation": generation}, "rollback-receipts")
+        self.assertEqual(self.zone_rates(), baseline)
+
+    def test_unfinished_concurrent_write_is_not_evidence(self):
+        generation = self.seed()
+        baseline = self.zone_rates()
+        entered, release = Event(), Event()
+
+        def writer():
+            with self.catalog.store.transaction(write=True) as db:
+                ingest(db, [self.receipt("in-flight", "north", False)])
+                entered.set()
+                release.wait(timeout=5)
+
+        thread = Thread(target=writer, daemon=True)
+        thread.start()
+        self.assertTrue(entered.wait(timeout=5))
+        # While the write is open and unpublished, concurrent reads keep the last published values.
+        self.assertEqual(self.zone_rates(), baseline)
+        release.set()
+        thread.join(timeout=5)
+        self.assertEqual(self.catalog.status()["generation"], generation)
+        self.assertEqual(self.zone_rates(), baseline)
+

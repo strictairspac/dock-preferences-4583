@@ -1,7 +1,7 @@
 from collections import Counter
 from dataclasses import dataclass
 
-from .schedules import MAX_MINUTE, Span, first_gap, integer, occupied_intervals, preference
+from .schedules import MAX_MINUTE, Span, first_gap, integer, occupancy_index, preference
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,8 @@ def get_window(row, need, policy):
 def evaluate(query, records, policy, context):
     need = Need.parse(query, policy)
     carrier = policy["carrier_by_actor"].get(context["actor"])
-    occupied, preferences = {}, {}
+    occupied = occupancy_index(records)
+    preferences = {}
     excluded = Counter()
     ranked = []
     for row in records:
@@ -55,9 +56,7 @@ def evaluate(query, records, policy, context):
             excluded[reason] += 1
             continue
         lane, zone = row["lane"], row["zone"]
-        if lane not in occupied:
-            occupied[lane] = occupied_intervals(records, lane)
-        fit = first_gap(*window, occupied[lane])
+        fit = first_gap(*window, occupied.get(lane, ()))
         if fit is None:
             excluded["no_free_interval"] += 1
             continue
