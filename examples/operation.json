@@ -1,0 +1,10 @@
+{
+  "command": "apply_blackout",
+  "payload": {
+    "lane": "orchid",
+    "start": 1400,
+    "end": 1550,
+    "ref": "MX-112"
+  },
+  "expected_generation": 1
+}
